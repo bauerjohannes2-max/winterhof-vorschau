@@ -1,0 +1,725 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#16294a" />
+  <title>Winterhof</title>
+  <link rel="manifest" href="./assets/manifest-BL6cr30l.json" />
+  <link rel="icon" type="image/png" href="./assets/icon-180-QXbzIHRw.png" />
+  <link rel="apple-touch-icon" href="./assets/icon-180-QXbzIHRw.png" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Winterhof" />
+  <style>
+    :root {
+      /* Grundfarbe = Mittelwert des Ladebild-Motivs, beim Bauen aus dem Motiv berechnet (vite.config.js) */
+      --grundfarbe: #bec3c3;
+      --nacht: #16294a;
+      --gold: #ffd76a;
+      --gruen: #7fd35a;
+      --holz-hell: #c88342;
+      --holz-mitte: #8e4d1e;
+      --holz-dunkel: #54280d;
+      --holz-rand: #3a1906;
+      --pergament-hell: #fff8e7;
+      --pergament-mitte: #f6e4bc;
+      --pergament-rand: #d9b678;
+      --tinte: #3d1d08;
+      --tinte-sanft: #6f4320;
+      --gold-hell: #ffeb7a;
+      --gold-mitte: #f5a61a;
+      --gold-tief: #c76f05;
+      --gold-sockel: #7e3d03;
+      --tannen-hell: #96ec54;
+      --tannen-mitte: #49b827;
+      --tannen-tief: #2a7f14;
+      --tannen-sockel: #184c08;
+      --beere-hell: #ff7c72;
+      --beere-mitte: #df3530;
+      --beere-tief: #a81818;
+      --beere-sockel: #660b0b;
+      --schnee-kappe: #f6fbff;
+      --schnee-schatten: #c7dcf0;
+      --schrift: ui-rounded, "SF Pro Rounded", "Nunito", "Arial Rounded MT Bold", system-ui, sans-serif;
+    }
+    html, body { margin: 0; height: 100%; background: #dfe9f3; overflow: hidden; overscroll-behavior: none; touch-action: none; -webkit-user-select: none; user-select: none; -webkit-tap-highlight-color: transparent; }
+    #neu-root { position: fixed; inset: 0; }
+    #neu-root canvas { display: block; }
+
+    /* Ladebild (Baustein 3): Motiv, Schriftzug oben, Tipp + Balken unten im Daumenbereich.
+       Wie Hay Day/Clash erscheint es als EIN fertiges Bild: Motiv, Schriftzug, Tipp und Balken werden erst gemeinsam
+       eingeblendet, wenn das Motiv dekodiert ist (Startskript unten). Vorher steht ab dem ersten Bild eine weiche
+       Mini-Vorschau des Motivs (rund 1 KB, beim Bauen ins HTML gesetzt) – nie eine leere Fläche, nie Text ohne Bild. */
+    #laden {
+      position: fixed; inset: 0; z-index: 10; overflow: hidden;
+      background: var(--grundfarbe);
+      font-family: var(--schrift); color: #fff;
+      transition: opacity 0.35s ease;
+    }
+    #laden.fertig { opacity: 0; pointer-events: none; }
+    #laden::before { /* Mini-Vorschau, beim Bauen schon weichgezeichnet: exakt dieselbe Lage wie das scharfe Motiv (kein Sprung) */
+      content: ""; position: absolute; inset: 0;
+      background: url("data:image/webp;base64,UklGRjABAABXRUJQVlA4ICQBAADQCgCdASpAACQAPtFUoUyoJKMiMrSbMQAaCUAU6PaRKgEAsyFDRdLEa3L95yxbo+jX5aP3xhfLV1g08WDBzQjKnQU0zKQuALYZ4lg/i4izkxnGuAAnB4ObFHkSjMGuAAD+9NRu3zneTj7+TC6eDbu+fX0j9NQuILLwmfCDtb4l1SIFv0/EbtwBPUMSiY2lYnxKm8Nub+PZ+59TZ8mS5/fH9QSEAdz6xenKrz1PDV3TkjZZQzukTPve3KjoaXP7MlhIlK/25cXV6UI5GqdCEX89FcS71mW3JfZO+aj3D5u+vpAmKLZ5WMx4aWUGS9mf1a/0l04jR/AWUVddNHohmv2z3dsfaeGTVf2AHBFoaKWJifqwMyEFPJ4abCGE9IgJCj3yAAAA") center / cover no-repeat;
+    }
+    /* Scharfstellen wie ein Kamera-Fokus: 0,7 s, weich an- und auslaufend. will-change legt die Ebenen auf die Grafikkarte,
+       so läuft das Überblenden auch flüssig, während das Spiel-Skript im Hintergrund startet. */
+    #laden-bild, #laden-inhalt { position: absolute; inset: 0; opacity: 0; will-change: opacity; transition: opacity 0.7s cubic-bezier(0.45, 0, 0.55, 1); }
+    /* Motiv steht unsichtbar (1 %) schon bereit: so ist es fertig gezeichnet, bevor das Überblenden beginnt (sonst hakt das erste Bild) */
+    #laden-bild { opacity: 0.01; }
+    #laden.sofort #laden-bild, #laden.sofort #laden-inhalt { transition: none; }
+    #laden.bereit #laden-bild, #laden.bereit #laden-inhalt { opacity: 1; }
+    #laden-bild { width: 100%; height: 100%; object-fit: cover; object-position: center; }
+    #laden-bild.fehlt { display: none; }
+    #laden-inhalt {
+      display: flex; flex-direction: column; justify-content: space-between; align-items: center;
+      padding: max(14px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+      box-sizing: border-box;
+    }
+    #laden-inhalt::before { /* unten abdunkeln, damit Tipp und Balken auf jedem Motiv lesbar sind */
+      content: ""; position: absolute; inset: 55% 0 0 0; pointer-events: none;
+      background: linear-gradient(to bottom, rgba(10, 22, 44, 0), rgba(10, 22, 44, 0.78));
+    }
+    #laden-logo {
+      position: relative;
+      margin: 0; font-size: clamp(34px, 9vh, 64px); font-weight: 900; letter-spacing: 0.02em; line-height: 1;
+      color: #fff;
+      -webkit-text-stroke: 2px var(--nacht); paint-order: stroke fill;
+      text-shadow: 0 4px 0 var(--nacht), 0 8px 18px rgba(0, 0, 0, 0.35);
+    }
+    #laden-unten { position: relative; z-index: 1; width: min(560px, 82vw); text-align: center; }
+    #laden-tipp {
+      margin: 0 0 10px; min-height: 2.6em; font-size: clamp(15px, 4.2vh, 18px); font-weight: 700; line-height: 1.3;
+      text-shadow: 0 1px 2px rgba(0, 0, 0, 0.8), 0 0 10px rgba(0, 0, 0, 0.45);
+    }
+    #laden-spur {
+      height: 18px; border-radius: 9px; overflow: hidden;
+      background: rgba(10, 22, 44, 0.75); border: 2px solid #fff; box-shadow: 0 3px 0 rgba(10, 22, 44, 0.6);
+    }
+    #laden-balken {
+      height: 100%; transform-origin: left center; transform: scaleX(0); transition: transform 0.2s ease-out;
+      background: linear-gradient(to bottom, #a8ec7d, var(--gruen) 55%, #4fae35);
+    }
+
+    /* Nur Querformat: hochkant zeigt sofort den Hinweis, das Spiel pausiert (ui/orientation.ts) */
+    #hochkant {
+      position: fixed; inset: 0; z-index: 20; display: none;
+      flex-direction: column; align-items: center; justify-content: center; gap: 22px;
+      background: var(--nacht); color: #fff; font-family: var(--schrift); text-align: center; padding: 24px; box-sizing: border-box;
+    }
+    #hochkant p { margin: 0; font-size: 20px; font-weight: 800; line-height: 1.35; }
+    #hochkant-handy {
+      width: 54px; height: 92px; border: 5px solid #fff; border-radius: 12px; position: relative;
+      animation: drehen 2.4s ease-in-out infinite;
+    }
+    #hochkant-handy::after { content: ""; position: absolute; left: 50%; bottom: 6px; width: 14px; height: 4px; margin-left: -7px; border-radius: 2px; background: #fff; }
+    @keyframes drehen { 0%, 25% { transform: rotate(0deg); } 55%, 85% { transform: rotate(-90deg); } 100% { transform: rotate(0deg); } }
+    @media (prefers-reduced-motion: reduce) { #hochkant-handy { animation: none; transform: rotate(-90deg); } #laden, #laden-bild, #laden-inhalt, #laden-balken { transition: none; } }
+    @media (orientation: portrait) { #hochkant { display: flex; } }
+
+    /* ============================================================================
+       Alpen-Holz & Pergament (Entscheidung 79 + 80, ruhig & hochwertig nach Hay Day)
+       Keine künstlichen CSS-Schneestreifen; saubere Konturen, warme Holz- & Emaille-Buttons.
+       ============================================================================ */
+    #feld-werkzeug, #objekt-leiste, #platzier-leiste {
+      position: fixed; z-index: 6; font-family: var(--schrift); color: var(--tinte);
+      transition: opacity 0.14s ease, transform 0.14s ease;
+    }
+    #feld-werkzeug { z-index: 5; pointer-events: none; }
+    #feld-werkzeug[hidden], #objekt-leiste[hidden], #platzier-leiste[hidden], #bau-knopf[hidden], #bau-schublade[hidden], #halte-ring[hidden], .pl-btn[hidden], #hud[hidden], #hud-besuch[hidden], #hud-modal-hintergrund[hidden], #hud-levelup[hidden], .hud-badge[hidden], #werkstatt-panel[hidden], #hofladen-hintergrund[hidden], #land-leiste[hidden], #starthilfe[hidden] { display: none; }
+    #feld-werkzeug.ziehen, #platzier-leiste.ziehen { opacity: 0.16; pointer-events: none; }
+
+    /* Ruhiges, hochwertiges 9-Slice-Alpen-Holz-&-Pergament-Brett (Entsch. 88) */
+    .fw-karte, .ob-karte, #bau-schublade, #hud-modal, #werkstatt-panel, #hofladen-modal {
+      position: relative;
+      background: transparent;
+      border: 10px solid transparent;
+      border-image: url("./assets/ui_panel_9slice-BAOMNcJ_.png") 38 fill / 16px stretch;
+      box-shadow: none;
+      filter: drop-shadow(0 6px 14px rgba(24, 10, 2, 0.36));
+    }
+    .wh-coin { vertical-align: -3px; display: inline-block; flex: 0 0 auto; }
+
+    /* Handgemalte 9-Slice-Spielbuttons (Entsch. 100) mit spürbarem Eindrücken */
+    .fw-btn, .ob-btn, .pl-btn, .bd-tab, .bd-zu, .hm-zu, .sh-zu, .hud-eckbtn, #hud-links, .hud-pille, #starthilfe {
+      position: relative; overflow: hidden; cursor: pointer; touch-action: none;
+      font-family: var(--schrift);
+      transition: transform 0.08s ease;
+    }
+    .fw-btn:active:not(:disabled), .ob-btn:active:not(:disabled), .pl-btn:active:not(:disabled),
+    .bd-tab:active, .bd-zu:active, .hm-zu:active, .sh-zu:active, .hud-eckbtn:active, #hud-links:active, .hud-lager:active {
+      transform: translateY(2px) scale(0.97);
+    }
+
+    /* Feld-Werkzeug (Baustein 9 + Handgemalte Buttons) */
+    .fw-karte {
+      pointer-events: auto; display: flex; align-items: center; gap: 8px;
+      padding: 10px 12px; border-radius: 20px;
+      max-width: min(490px, calc(100vw - 24px)); overflow-x: auto; scrollbar-width: none;
+      touch-action: none;
+    }
+    .fw-karte::-webkit-scrollbar { display: none; }
+    .fw-btn {
+      flex: 0 0 auto; min-width: 60px; min-height: 58px;
+      padding: 7px 14px 10px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/btn_wood-Cd0L6K2d.png") 26 32 30 32 fill / 12px 14px 14px 14px stretch;
+      filter: drop-shadow(0 3px 5px rgba(24, 10, 2, 0.34));
+      color: #fff8e7; font-weight: 900; text-shadow: 0 1.5px 0 var(--holz-rand);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .fw-btn[data-tool="sichel"] {
+      flex-direction: row; gap: 8px; padding: 8px 17px 11px;
+      border-image: url("./assets/btn_gold-DbFNIu04.png") 26 30 30 30 fill / 12px 14px 14px 14px stretch;
+      color: var(--tinte); text-shadow: 0 1px 0 rgba(255, 250, 210, 0.72);
+    }
+    .fw-btn.knapp { opacity: 0.66; filter: saturate(0.75) drop-shadow(0 2px 3px rgba(24, 10, 2, 0.25)); }
+    .fw-name { font-size: 11px; font-weight: 900; line-height: 1.1; white-space: nowrap; }
+    .fw-meta { font-size: 10px; font-weight: 800; opacity: 0.94; white-space: nowrap; }
+    .fw-badge {
+      position: absolute; top: 3px; right: 4px; min-width: 20px; height: 20px; padding: 0 5px; z-index: 2;
+      border-radius: 10px; background: var(--gold-hell); color: var(--tinte); font-size: 11px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; border: 2px solid var(--holz-rand);
+      box-sizing: border-box; text-shadow: none; box-shadow: 0 2px 0 rgba(58, 25, 6, 0.4);
+    }
+    .fw-badge.preis { background: #ffe48f; }
+    .fw-info {
+      pointer-events: auto; min-width: 158px; padding: 8px 12px; border-radius: 14px;
+      background: rgba(255, 248, 231, 0.96); border: 2px solid var(--pergament-rand); color: var(--tinte);
+    }
+    .fw-info-kopf { display: flex; justify-content: space-between; align-items: center; gap: 12px; font-size: 13px; font-weight: 900; margin-bottom: 6px; color: var(--tinte); }
+    .fw-balken-spur {
+      height: 11px; border-radius: 6px; background: #5a2c0e; overflow: hidden;
+      border: 2px solid var(--holz-rand); box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.45);
+    }
+    .fw-balken { height: 100%; background: linear-gradient(180deg, var(--tannen-hell) 0%, var(--tannen-mitte) 100%); transition: width 0.25s linear; }
+    #feld-zieher {
+      position: fixed; z-index: 6; pointer-events: none; width: 52px; height: 52px;
+      margin: -26px 0 0 -26px; display: none; align-items: center; justify-content: center;
+      filter: drop-shadow(0 4px 8px rgba(0, 0, 0, 0.45));
+      transition: transform 0.08s ease-out;
+    }
+    #feld-zieher.aktiv { display: flex; }
+    #feld-zieher.schwung { transform: rotate(-28deg) scale(1.18); }
+    .fw-btn.fw-move { min-width: 52px; padding: 6px 8px; }
+    .fw-wachstum-karte { gap: 10px; }
+    .fw-wachstum-karte .fw-info { padding: 4px 6px; background: none; border: none; box-shadow: none; min-width: 126px; }
+
+    /* Objekt-Aktionsleiste (Alpen-Pergament + 3D-Tasten) */
+    .ob-karte {
+      display: flex; align-items: center; gap: 10px; padding: 11px 14px; border-radius: 20px;
+      max-width: min(470px, calc(100vw - 24px)); color: var(--tinte);
+    }
+    .ob-kopf { min-width: 98px; }
+    .ob-titel { font-size: 14px; font-weight: 900; line-height: 1.15; color: var(--tinte); }
+    .ob-status { font-size: 11px; font-weight: 800; color: var(--tinte-sanft); margin-top: 2px; }
+    .ob-fortschritt { display: flex; flex-direction: column; gap: 3px; margin-top: 4px; font-size: 11px; font-weight: 900; color: var(--tinte); }
+    .ob-tasten { display: flex; align-items: center; gap: 7px; }
+    .ob-btn {
+      min-width: 60px; min-height: 50px; padding: 7px 14px 10px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/btn_wood-Cd0L6K2d.png") 26 32 30 32 fill / 11px 13px 13px 13px stretch;
+      filter: drop-shadow(0 3px 5px rgba(24, 10, 2, 0.34));
+      color: #fff8e7; font-size: 12px; font-weight: 900; text-shadow: 0 1.5px 0 var(--holz-rand);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .ob-btn.gold {
+      border-image: url("./assets/btn_gold-DbFNIu04.png") 26 30 30 30 fill / 11px 13px 13px 13px stretch;
+      color: var(--tinte); text-shadow: 0 1px 0 rgba(255, 250, 210, 0.72);
+    }
+    .ob-btn.gruen {
+      border-image: url("./assets/btn_green-CUL_R24A.png") 26 30 30 30 fill / 11px 13px 13px 13px stretch;
+      color: #fff; text-shadow: 0 1.5px 0 var(--tannen-sockel);
+    }
+    .ob-btn.knapp { opacity: 0.68; filter: grayscale(0.55) brightness(0.94) drop-shadow(0 2px 4px rgba(24, 10, 2, 0.25)); }
+    .ob-sub { font-size: 10px; font-weight: 800; opacity: 0.95; white-space: nowrap; }
+
+    /* Platzier-Leiste (Holzschildchen + Handgemalte 9-Slice-Buttons) */
+    #platzier-leiste { display: flex; flex-direction: column; align-items: center; gap: 7px; }
+    .pl-status {
+      padding: 6px 16px 8px; font-size: 12.5px; font-weight: 900; white-space: nowrap;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      filter: drop-shadow(0 4px 8px rgba(20, 8, 2, 0.38));
+      text-shadow: 0 1.5px 0 rgba(0, 0, 0, 0.55);
+    }
+    .pl-status.frei {
+      border-image: url("./assets/btn_green-CUL_R24A.png") 26 30 30 30 fill / 9px 12px 11px 12px stretch;
+      color: #f6ffed;
+    }
+    .pl-status.gesperrt {
+      border-image: url("./assets/btn_red-qbMr6Bkk.png") 26 32 30 32 fill / 9px 12px 11px 12px stretch;
+      color: #fff2f2;
+    }
+    .pl-tasten { display: flex; align-items: center; gap: 11px; }
+    .pl-btn {
+      min-width: 60px; min-height: 54px; padding: 6px 12px 9px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      filter: drop-shadow(0 4px 8px rgba(24, 10, 2, 0.38));
+      color: #fff; display: flex; align-items: center; justify-content: center;
+    }
+    .pl-btn.ok {
+      border-image: url("./assets/btn_green-CUL_R24A.png") 26 30 30 30 fill / 12px 14px 14px 14px stretch;
+    }
+    .pl-btn.ok:disabled {
+      filter: grayscale(0.85) brightness(0.88) drop-shadow(0 2px 4px rgba(24, 10, 2, 0.28));
+      opacity: 0.72; cursor: not-allowed;
+    }
+    .pl-btn.abbrechen {
+      border-image: url("./assets/btn_red-qbMr6Bkk.png") 26 32 30 32 fill / 12px 14px 14px 14px stretch;
+    }
+    .pl-btn.lager {
+      border-image: url("./assets/btn_gold-DbFNIu04.png") 26 30 30 30 fill / 12px 14px 14px 14px stretch;
+    }
+
+    #halte-ring { position: fixed; z-index: 8; pointer-events: none; width: 56px; height: 56px; }
+
+    /* Signatur-Element: Handgemaltes Werkstatt-Medaillon „Bauen“ unten rechts (Entsch. 100) */
+    #bau-knopf {
+      position: fixed; right: max(12px, env(safe-area-inset-right)); bottom: max(12px, env(safe-area-inset-bottom));
+      z-index: 5; width: 68px; height: 68px; padding: 0; border-radius: 50%;
+      border: none; background: url("./assets/hud_build_medallion-C7HtznMI.png") center / contain no-repeat;
+      font-family: var(--schrift); cursor: pointer; touch-action: none;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      box-shadow: none; filter: drop-shadow(0 5px 10px rgba(24, 10, 2, 0.40));
+      transition: transform 0.08s ease;
+    }
+    #bau-knopf:active { transform: translateY(2px) scale(0.97); }
+    #bau-knopf svg { margin-top: -5px; filter: drop-shadow(0 1.5px 1px rgba(58, 25, 6, 0.25)); }
+    .bau-band {
+      position: absolute; bottom: -5px; left: 50%; transform: translateX(-50%);
+      padding: 3px 11px 5px;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/btn_red-qbMr6Bkk.png") 26 32 30 32 fill / 7px 10px 9px 10px stretch;
+      filter: drop-shadow(0 2px 3px rgba(24, 10, 2, 0.38));
+      color: #fff; font-size: 11px; font-weight: 900; letter-spacing: 0.02em; line-height: 1.1;
+      text-shadow: 0 1px 0 var(--beere-sockel); white-space: nowrap;
+    }
+
+    /* ============================================================================
+       HUD im Hay-Day-Querformat-Maßstab (Baustein 13, Entsch. 80)
+       ============================================================================ */
+    #hud {
+      position: fixed; inset: 0; z-index: 4; pointer-events: none;
+      font-family: var(--schrift); color: var(--tinte);
+    }
+    #hud-links, #hud-rechts, #hud-unten-links, #hud-levelup { pointer-events: auto; }
+
+    #hud-links {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); left: max(12px, env(safe-area-inset-left));
+      min-height: 44px; padding: 4px 16px 4px 6px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/hud_pill_9slice-DAQTrj5r.png") 20 44 20 44 fill / 12px 22px 12px 22px stretch;
+      filter: drop-shadow(0 4px 8px rgba(24, 10, 2, 0.34));
+      display: flex; align-items: center; gap: 7px; font: inherit; color: var(--tinte);
+    }
+    .hud-stern { display: flex; align-items: center; justify-content: center; margin: -4px 0 -4px -2px; flex: 0 0 auto; }
+    .hud-lv-info { display: flex; flex-direction: column; align-items: flex-start; gap: 3px; min-width: 76px; }
+    .hud-hofname { font-size: 12px; font-weight: 900; line-height: 1; max-width: 112px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .hud-xp-spur {
+      width: 84px; height: 8px; border-radius: 999px; overflow: hidden;
+      background: #5a2c0e; border: 1.5px solid var(--holz-rand);
+    }
+    .hud-xp-balken { display: block; height: 100%; background: linear-gradient(90deg, #62b8ff 0%, #ffd854 100%); transition: width 0.25s ease; }
+
+    #hud-rechts {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); right: max(12px, env(safe-area-inset-right));
+      display: flex; align-items: center; gap: 6px;
+    }
+    .hud-pille {
+      min-height: 44px; padding: 4px 14px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/hud_pill_9slice-DAQTrj5r.png") 20 44 20 44 fill / 12px 20px 12px 20px stretch;
+      filter: drop-shadow(0 4px 8px rgba(24, 10, 2, 0.32));
+      display: inline-flex; align-items: center; gap: 5px;
+      font: inherit; color: var(--tinte); font-size: 12.5px; font-weight: 900;
+    }
+    .hud-lager { cursor: pointer; touch-action: none; }
+    .hud-lager[data-stand="warn"] { filter: sepia(0.32) saturate(1.85) hue-rotate(-10deg) drop-shadow(0 4px 8px rgba(24, 10, 2, 0.34)); }
+    .hud-lager[data-stand="full"] { filter: sepia(0.42) saturate(2.3) hue-rotate(-34deg) drop-shadow(0 4px 8px rgba(60, 8, 8, 0.42)); color: #590808; }
+    .hud-muenzen.puls { transform: scale(1.08); transition: transform 0.16s ease; }
+
+    #hud-unten-links {
+      position: fixed; left: max(12px, env(safe-area-inset-left)); bottom: max(12px, env(safe-area-inset-bottom));
+      display: flex; align-items: flex-end; gap: 8px;
+    }
+    .hud-eckbtn {
+      min-width: 58px; min-height: 58px; padding: 6px 10px; box-sizing: border-box;
+      border: none; border-radius: 14px;
+      background: url("./assets/hud_corner_btn-vjp3Mtq3.png") center / 100% 100% no-repeat;
+      box-shadow: none; filter: drop-shadow(0 4px 8px rgba(24, 10, 2, 0.36));
+      color: #fff8e7; font-size: 11px; font-weight: 900; text-shadow: 0 1px 0 var(--holz-rand);
+      display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px;
+    }
+    .hud-eckbtn.gold {
+      min-height: 58px; padding: 6px 12px 9px;
+      border: 0 solid transparent; background: transparent;
+      border-image: url("./assets/btn_gold-DbFNIu04.png") 26 30 30 30 fill / 12px 14px 14px 14px stretch;
+      color: var(--tinte); text-shadow: 0 1px 0 rgba(255, 250, 210, 0.72);
+    }
+    .hud-eck-label { line-height: 12px; white-space: nowrap; }
+    .hud-badge {
+      position: absolute; top: 3px; right: 4px; min-width: 19px; height: 19px; padding: 0 5px; z-index: 2;
+      border-radius: 999px; background: #df3530; color: #fff; font-size: 10.5px; font-weight: 900;
+      border: 2px solid var(--holz-rand); display: flex; align-items: center; justify-content: center;
+      box-sizing: border-box; text-shadow: none;
+    }
+
+    #hud-levelup {
+      position: fixed; top: max(62px, calc(env(safe-area-inset-top) + 56px)); left: 50%; transform: translateX(-50%);
+      padding: 8px 20px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/hud_pill_9slice-DAQTrj5r.png") 20 44 20 44 fill / 12px 24px 12px 24px stretch;
+      filter: drop-shadow(0 6px 14px rgba(24, 10, 2, 0.42));
+      display: flex; align-items: center; gap: 10px; z-index: 8; cursor: pointer;
+    }
+    .hud-lu-text { display: flex; flex-direction: column; font-size: 13px; line-height: 1.2; }
+    .hud-lu-text span { font-size: 11px; font-weight: 800; color: var(--tinte-sanft); }
+
+    /* HUD-Menü-Modal (Silo/Scheune, Aufträge/Ziele, Einstellungen) */
+    #hud-modal-hintergrund {
+      position: fixed; inset: 0; z-index: 9;
+      background: rgba(16, 10, 4, 0.48);
+      display: flex; align-items: center; justify-content: center;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      box-sizing: border-box; font-family: var(--schrift); color: var(--tinte);
+    }
+    #hud-modal {
+      width: min(720px, 100%); max-height: calc(100vh - 20px);
+      border-radius: 22px; padding: 12px 14px; box-sizing: border-box;
+      display: flex; flex-direction: column; gap: 9px;
+    }
+    .hm-kopf { display: flex; align-items: center; gap: 6px; flex-wrap: nowrap; }
+    .hm-titel { display: flex; align-items: center; gap: 6px; font-size: 15px; font-weight: 900; margin-right: auto; white-space: nowrap; }
+    .hm-tabs { display: flex; flex-wrap: nowrap; gap: 4px; overflow-x: auto; scrollbar-width: none; }
+    .hm-tabs::-webkit-scrollbar { display: none; }
+    @media (max-height: 460px) {
+      #hud-modal { padding: 9px 12px; gap: 6px; }
+      .hm-inhalt { max-height: 55vh; }
+    }
+    .hm-zu {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; flex-shrink: 0;
+      border: none; border-radius: 12px; background: url("./assets/btn_close_x-CwPWAgP4.png") center / contain no-repeat;
+      box-shadow: none; filter: drop-shadow(0 3px 5px rgba(24, 10, 2, 0.35));
+    }
+    .hm-meldung {
+      padding: 6px 10px; border-radius: 10px; background: #fff3c7; border: 1.5px solid #d49635;
+      font-size: 12px; font-weight: 800; color: var(--tinte);
+    }
+    .hm-kapazitaet { display: flex; flex-direction: column; gap: 4px; font-size: 12px; font-weight: 900; }
+    .hm-inhalt { overflow-y: auto; display: flex; flex-direction: column; gap: 8px; padding-right: 2px; max-height: 48vh; }
+    .hm-zeile, .hm-karte, .hm-ausbau {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      padding: 8px 11px; border-radius: 14px;
+      background: rgba(255, 253, 246, 0.85); border: 2px solid #dfbe84;
+    }
+    .hm-karte { flex-direction: column; align-items: stretch; gap: 7px; }
+    .hm-karte.bereit { background: #fff8d6; border-color: #d99b1e; }
+    .hm-k-kopf { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; }
+    .hm-belohnung { font-size: 12px; font-weight: 900; color: #7a431b; display: inline-flex; align-items: center; gap: 4px; }
+    .hm-waren { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hm-ware { padding: 3px 8px; border-radius: 999px; font-size: 11.5px; font-weight: 800; }
+    .hm-ware.da { background: #dcf7d0; color: #195308; border: 1px solid #8bd46f; }
+    .hm-ware.fehlt { background: #ffe4e2; color: #8c1717; border: 1px solid #f09c97; }
+    .hm-k-tasten { display: flex; justify-content: flex-end; gap: 8px; }
+    .hm-z-info { display: flex; flex-direction: column; font-size: 13px; }
+    .hm-z-info span, .hm-sub { font-size: 11px; font-weight: 700; color: var(--tinte-sanft); }
+    .hm-ausbau { background: #faecc6; border-color: #c9923d; }
+    .hm-ausbau-voll, .hm-leer, .hm-stats { font-size: 12px; font-weight: 800; color: var(--tinte-sanft); text-align: center; padding: 8px; }
+    .hm-name-form { display: flex; align-items: center; gap: 6px; }
+    .hm-input {
+      width: 130px; min-height: 44px; padding: 4px 10px; border-radius: 12px;
+      border: 2px solid #9c612c; background: #fffdf8; color: var(--tinte); font: inherit; font-size: 13px; font-weight: 800;
+    }
+    .hm-besuch { background: linear-gradient(180deg, #fff9dc 0%, #fae7b2 100%); border-color: #d4962a; }
+    .hm-besuch .hm-k-kopf strong { display: inline-flex; align-items: center; gap: 6px; }
+    .hm-gondel-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(215px, 1fr)); gap: 8px; }
+    .hm-fest-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 8px; }
+    .hm-fest-grid .hm-kiste-fuss { flex-wrap: nowrap; }
+    .hm-fest-grid .hm-belohnung { white-space: nowrap; }
+    .hm-kiste {
+      padding: 8px 10px; border-radius: 14px; background: rgba(255, 253, 246, 0.9); border: 2px solid #dfbe84;
+      display: flex; flex-direction: column; gap: 6px;
+    }
+    .hm-kiste.voll { background: #eafbe0; border-color: #79c456; }
+    .hm-kiste-kopf { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 12.5px; }
+    .hm-kiste-fuss { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+    .hm-kiste-fuss .ob-btn { min-height: 44px; padding: 4px 12px; }
+    .hm-licht-gruppe { display: flex; flex-wrap: wrap; gap: 5px; justify-content: flex-end; }
+    .hm-licht-gruppe .ob-btn { min-height: 44px; padding: 4px 10px; font-size: 11.5px; }
+    .hm-see-kopfzeile { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px; }
+    .hm-see-fang { display: flex; flex-direction: column; gap: 3px; font-size: 12.5px; }
+    .hm-see-schatz {
+      display: inline-flex; align-items: center; gap: 4px; align-self: flex-start;
+      padding: 2px 7px; border-radius: 999px; background: #fff3bd; border: 1px solid #d49a1a;
+      font-size: 11px; font-weight: 900; color: #6e3d05;
+    }
+    .hm-fest-sektion { font-size: 12px; font-weight: 900; color: #7a431b; padding: 2px 2px 0; }
+    .hm-fest-belohnung { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+    .hm-fest-bel-info { display: flex; align-items: center; gap: 8px; min-width: 0; }
+    .hm-fest-thumb {
+      width: 38px; height: 38px; object-fit: contain; border-radius: 10px;
+      background: radial-gradient(circle, #ffffff 10%, #eed7a8 100%); border: 1.5px solid #dfbe84; padding: 2px; flex-shrink: 0;
+    }
+    #hud-besuch { min-width: 58px; }
+
+    /* 60-Sekunden-Starthilfe (Baustein 25): unaufdringlich in der oberen HUD-Lücke */
+    #starthilfe {
+      position: fixed; top: max(10px, env(safe-area-inset-top)); left: 176px; right: 274px;
+      margin: 0 auto; width: fit-content; max-width: 390px; z-index: 4;
+      display: flex; align-items: center; gap: 6px; padding: 3px 13px 3px 14px;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/hud_pill_9slice-DAQTrj5r.png") 20 44 20 44 fill / 12px 22px 12px 22px stretch;
+      filter: drop-shadow(0 4px 8px rgba(24, 10, 2, 0.32));
+      font-family: var(--schrift); color: var(--tinte); box-sizing: border-box;
+    }
+    .sh-haupt {
+      background: none; border: none; padding: 2px 4px; min-height: 38px; min-width: 0;
+      display: flex; align-items: center; gap: 7px; cursor: pointer; touch-action: none;
+      text-align: left; color: var(--tinte); font: inherit; flex: 1 1 auto;
+    }
+    .sh-haupt:active { transform: translateY(1px); }
+    .sh-schritt {
+      min-width: 28px; height: 26px; padding: 0 5px; border-radius: 999px; flex-shrink: 0;
+      background: linear-gradient(180deg, var(--gold-hell) 0%, var(--gold-mitte) 100%);
+      border: 2px solid var(--holz-rand); font-size: 11px; font-weight: 900;
+      display: flex; align-items: center; justify-content: center; box-sizing: border-box;
+    }
+    .sh-texte { display: flex; flex-direction: column; min-width: 0; line-height: 1.15; }
+    .sh-titel { font-size: 12px; font-weight: 900; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sh-hint { font-size: 10.5px; font-weight: 800; color: var(--tinte-sanft); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .sh-zu {
+      width: 31px; height: 31px; min-width: 31px; min-height: 31px; flex-shrink: 0; padding: 0;
+      border: none; border-radius: 9px; background: url("./assets/btn_close_x-CwPWAgP4.png") center / contain no-repeat;
+      box-shadow: none; filter: drop-shadow(0 2px 3px rgba(24, 10, 2, 0.32));
+    }
+    .hm-tabs .bd-tab {
+      display: inline-flex; align-items: center; gap: 4px; padding: 4px 10px 6px; font-size: 11.5px; min-height: 38px; flex-shrink: 0;
+      border-image-width: 9px 11px 11px 11px;
+    }
+    .hm-tabs .bd-tab.gesperrt { opacity: 0.68; }
+    .hm-tab-dot {
+      display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px;
+      padding: 0 4px; border-radius: 999px; background: #df3530; color: #fff; font-size: 10px;
+      font-weight: 900; border: 1.5px solid var(--holz-rand); line-height: 1; text-shadow: none; box-sizing: border-box;
+    }
+    @media (max-width: 900px) {
+      #starthilfe { left: 174px; right: 274px; max-width: 396px; }
+      .sh-titel { font-size: 11.5px; }
+      .sh-hint { font-size: 10px; }
+      .hm-titel { font-size: 13.5px; gap: 4px; }
+      .hm-titel svg { width: 20px; height: 20px; }
+      .hm-tabs { gap: 3px; }
+      .hm-tabs .bd-tab { padding: 3px 8px 5px; font-size: 10.5px; min-height: 36px; border-image-width: 8px 9px 10px 9px; }
+    }
+
+    /* Bau-Schublade (Geschnitzte Holz-Werkbank + Pergamentkarten mit echten Sprite-Thumbnails) */
+    #bau-schublade {
+      position: fixed; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom)); z-index: 7;
+      max-width: 790px; margin: 0 auto; padding: 12px 14px 10px; border-radius: 22px;
+      font-family: var(--schrift); color: var(--tinte);
+    }
+    .bd-kopf { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+    .bd-tabs { display: flex; gap: 6px; flex: 1; overflow-x: auto; scrollbar-width: none; padding-bottom: 3px; }
+    .bd-tabs::-webkit-scrollbar { display: none; }
+    .bd-tab {
+      min-height: 40px; padding: 6px 14px 9px; box-sizing: border-box;
+      border: 0 solid transparent; background: transparent; box-shadow: none;
+      border-image: url("./assets/btn_wood-Cd0L6K2d.png") 26 32 30 32 fill / 10px 12px 12px 12px stretch;
+      filter: drop-shadow(0 3px 4px rgba(24, 10, 2, 0.30));
+      color: #fff6df; font-size: 12px; font-weight: 900; white-space: nowrap;
+      text-shadow: 0 1.5px 0 var(--holz-rand);
+    }
+    .bd-tab.aktiv {
+      border-image: url("./assets/btn_gold-DbFNIu04.png") 26 30 30 30 fill / 10px 12px 12px 12px stretch;
+      color: var(--tinte); text-shadow: 0 1px 0 rgba(255, 250, 210, 0.7);
+    }
+    .bd-muenzen {
+      display: flex; align-items: center; gap: 5px; padding: 5px 10px; border-radius: 999px;
+      background: linear-gradient(180deg, #6d3a15 0%, #4b2309 100%); border: 2px solid var(--holz-rand);
+      color: #ffea88; font-size: 13px; font-weight: 900; white-space: nowrap;
+      box-shadow: inset 0 2px 3px rgba(0, 0, 0, 0.35);
+    }
+    .bd-zu {
+      width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; flex-shrink: 0;
+      border: none; border-radius: 12px; background: url("./assets/btn_close_x-CwPWAgP4.png") center / contain no-repeat;
+      box-shadow: none; filter: drop-shadow(0 3px 5px rgba(24, 10, 2, 0.35));
+    }
+    .bd-liste { display: flex; gap: 9px; overflow-x: auto; padding: 2px 2px 4px; scrollbar-width: none; }
+    .bd-liste::-webkit-scrollbar { display: none; }
+    .bd-karte {
+      position: relative; flex: 0 0 auto; width: 102px; min-height: 106px; padding: 6px 6px 8px; border-radius: 16px;
+      border: 2.5px solid var(--holz-mitte);
+      background: linear-gradient(180deg, #fffdf5 0%, #f5e1b6 100%);
+      color: var(--tinte); font: inherit; text-align: center; cursor: pointer;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 3px;
+      box-shadow: inset 0 1px 0 #ffffff, 0 3px 0 #b98245, 0 5px 10px rgba(48, 22, 4, 0.22);
+      transition: transform 0.08s ease;
+    }
+    .bd-karte:active:not(:disabled) { transform: translateY(2px); }
+    .bd-karte.knapp { cursor: not-allowed; background: linear-gradient(180deg, #f3ead4 0%, #e4d1aa 100%); }
+    .bd-karte.knapp .bd-name, .bd-karte.knapp .bd-sub { opacity: 0.72; }
+    .bd-karte.knapp .bd-badge { background: linear-gradient(180deg, #d7ceb8 0%, #b5aa92 100%); box-shadow: 0 1.5px 0 #7b7260; }
+    .bd-thumb {
+      width: 52px; height: 48px; border-radius: 12px;
+      background: radial-gradient(circle, #ffffff 10%, #eed7a8 100%);
+      border: 1.5px solid #dfbe84;
+      display: flex; align-items: center; justify-content: center; overflow: hidden;
+    }
+    .bd-thumb img { width: 46px; height: 46px; object-fit: contain; display: block; }
+    .bd-name { font-size: 11px; font-weight: 900; line-height: 1.1; color: var(--tinte); }
+    .bd-sub { font-size: 9.5px; font-weight: 800; color: var(--tinte-sanft); line-height: 1.1; }
+    .bd-badge {
+      display: inline-flex; align-items: center; justify-content: center; gap: 3px;
+      padding: 2px 8px; border-radius: 999px;
+      background: linear-gradient(180deg, var(--gold-hell) 0%, var(--gold-mitte) 100%);
+      border: 1.5px solid var(--holz-rand); color: var(--tinte);
+      font-size: 10.5px; font-weight: 900; box-shadow: 0 1.5px 0 var(--gold-sockel);
+    }
+    .bd-leer { padding: 16px 10px; font-size: 13px; font-weight: 800; color: var(--tinte-sanft); }
+
+    /* Werkstatt-Produktions-Panel, Hofladen-Modal & Landkauf-Leiste (Baustein 15) */
+    #werkstatt-panel {
+      position: fixed; left: max(12px, env(safe-area-inset-left)); right: max(12px, env(safe-area-inset-right));
+      bottom: max(12px, env(safe-area-inset-bottom)); z-index: 7;
+      max-width: 780px; margin: 0 auto; padding: 8px 12px; border-radius: 20px;
+      font-family: var(--schrift); color: var(--tinte);
+      display: flex; flex-direction: column; gap: 6px; max-height: calc(100vh - 70px); box-sizing: border-box;
+    }
+    .st-kopf { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .st-titel-wrap { display: flex; align-items: center; gap: 8px; margin-right: auto; }
+    .st-thumb {
+      width: 36px; height: 36px; object-fit: contain; border-radius: 10px;
+      background: radial-gradient(circle, #ffffff 10%, #eed7a8 100%); border: 1.5px solid #dfbe84; padding: 2px;
+    }
+    .st-schlange { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+    .st-schlange::-webkit-scrollbar, .st-rezepte::-webkit-scrollbar, .hl-waren-liste::-webkit-scrollbar { display: none; }
+    .st-slot {
+      flex: 1 0 100px; min-height: 36px; padding: 4px 8px; border-radius: 11px;
+      background: rgba(255, 253, 246, 0.85); border: 2px solid #dfbe84;
+      display: flex; flex-direction: column; justify-content: center; gap: 2px; font-size: 11px;
+    }
+    .st-slot.aktiv { background: #fff8d6; border-color: #d99b1e; }
+    .st-slot.leer { text-align: center; color: var(--tinte-sanft); font-weight: 800; border-style: dashed; }
+    .st-slot-name { font-weight: 900; line-height: 1.1; }
+    .st-slot-zeit { font-size: 10px; font-weight: 800; color: var(--tinte-sanft); }
+    .st-rezepte { display: flex; gap: 7px; overflow-x: auto; scrollbar-width: none; padding-bottom: 2px; }
+    .st-rezept {
+      flex: 0 0 auto; min-width: 146px; max-width: 184px; padding: 6px 8px; border-radius: 14px;
+      background: rgba(255, 253, 246, 0.92); border: 2px solid #d4a45e;
+      display: flex; flex-direction: column; justify-content: space-between; gap: 4px;
+    }
+    .st-rezept .hm-ware { padding: 2px 6px; font-size: 10.5px; }
+    .st-rezept .ob-btn { min-height: 44px; padding: 4px 8px; }
+    .st-rezept.gesperrt { opacity: 0.72; }
+    .st-r-kopf { display: flex; justify-content: space-between; align-items: center; gap: 6px; font-size: 11.5px; }
+    .st-r-zeit { display: inline-flex; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 800; color: var(--tinte-sanft); white-space: nowrap; }
+
+    #hofladen-hintergrund {
+      position: fixed; inset: 0; z-index: 9; background: rgba(16, 10, 4, 0.48);
+      display: flex; align-items: center; justify-content: center;
+      padding: max(12px, env(safe-area-inset-top)) max(12px, env(safe-area-inset-right)) max(12px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left));
+      box-sizing: border-box; font-family: var(--schrift); color: var(--tinte);
+    }
+    #hofladen-modal {
+      width: min(620px, 100%); max-height: calc(100vh - 24px);
+      border-radius: 22px; padding: 12px 14px; box-sizing: border-box;
+      display: flex; flex-direction: column; gap: 10px;
+    }
+    .hl-gitter { display: grid; grid-template-columns: repeat(auto-fill, minmax(128px, 1fr)); gap: 8px; overflow-y: auto; max-height: 60vh; }
+    .hl-kiste {
+      padding: 9px; border-radius: 15px; background: rgba(255, 253, 246, 0.9); border: 2px solid #dfbe84;
+      display: flex; flex-direction: column; align-items: center; justify-content: space-between; gap: 6px; text-align: center;
+    }
+    .hl-kiste.verkauft { background: #fff8d6; border-color: #d99b1e; }
+    .hl-k-name { font-size: 12.5px; font-weight: 900; line-height: 1.15; }
+    .hl-k-preis { font-size: 12px; font-weight: 900; color: #7a431b; display: inline-flex; align-items: center; gap: 4px; }
+    .hl-waren-liste { display: flex; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 0; }
+    .hl-optionen { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
+    .hl-opt-gruppe { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+    #land-leiste {
+      position: fixed; left: 50%; transform: translateX(-50%);
+      bottom: max(12px, env(safe-area-inset-bottom)); z-index: 7;
+      max-width: calc(100vw - 24px); font-family: var(--schrift); color: var(--tinte);
+    }
+    .land-info { display: flex; flex-direction: column; gap: 5px; min-width: 150px; }
+
+    @media (prefers-reduced-motion: reduce) { #objekt-leiste, #platzier-leiste, #feld-werkzeug { transition: none; } }
+  </style>
+  <script>(function(){try{var k='winterhof_vorschau_ver',v="c8fec19 2026-12-06 17:26";if(localStorage.getItem(k)!==v){localStorage.setItem('winterhof_save_v8',"{\"schemaVersion\":10,\"createdAt\":1796577967757,\"clockMaxMs\":1796577967757,\"rngState\":1592594996,\"nextId\":1000,\"villageName\":\"Winterhof Schau\",\"playerName\":\"Hannes\",\"coins\":50000,\"xp\":96000,\"level\":20,\"inventory\":{\"wheat\":25,\"berries\":20,\"egg\":15,\"shovel\":12,\"pickaxe\":12,\"wool\":10,\"butterplaetzchen\":8,\"starmilk\":8,\"apples\":10,\"honeycomb\":6,\"oranges\":6,\"spices\":6,\"coal\":6,\"rock_crystal\":4,\"silver_ore\":4,\"gold_ore\":2,\"mallet\":12,\"land_deed\":12,\"nail\":12,\"board\":12,\"ice_auger\":2,\"mine_lamp\":3},\"storage\":{\"silo\":500,\"barn\":500},\"objects\":[{\"id\":\"chalet\",\"type\":\"chalet\",\"gx\":1,\"gy\":1,\"kind\":\"prop\"},{\"id\":\"christmasTree\",\"type\":\"christmasTree\",\"gx\":6,\"gy\":1,\"kind\":\"prop\"},{\"id\":\"farmStand\",\"type\":\"farmStand\",\"gx\":4,\"gy\":9,\"kind\":\"prop\"},{\"id\":\"wishlistBoard\",\"type\":\"wishlistBoard\",\"gx\":6,\"gy\":8,\"kind\":\"prop\"},{\"id\":\"sleigh\",\"type\":\"sleigh\",\"gx\":8,\"gy\":8,\"kind\":\"prop\"},{\"id\":\"mailbox\",\"type\":\"mailbox\",\"gx\":10,\"gy\":9,\"kind\":\"prop\"},{\"id\":\"dailyChest\",\"type\":\"dailyChest\",\"gx\":10,\"gy\":10,\"kind\":\"prop\"},{\"id\":\"st_bakery\",\"type\":\"bakery\",\"gx\":0,\"gy\":6,\"kind\":\"station\",\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"f_1\",\"type\":\"field\",\"gx\":3,\"gy\":5,\"kind\":\"field\",\"crop\":\"wheat\",\"plantedAt\":1796577907757},{\"id\":\"f_2\",\"type\":\"field\",\"gx\":4,\"gy\":5,\"kind\":\"field\",\"crop\":\"wheat\",\"plantedAt\":1796577907757},{\"id\":\"f_3\",\"type\":\"field\",\"gx\":3,\"gy\":6,\"kind\":\"field\",\"crop\":\"wheat\",\"plantedAt\":1796577907757},{\"id\":\"f_4\",\"type\":\"field\",\"gx\":4,\"gy\":6,\"kind\":\"field\",\"crop\":\"wheat\",\"plantedAt\":1796577907757},{\"id\":\"pen_1\",\"type\":\"chicken_pen\",\"gx\":7,\"gy\":4,\"kind\":\"pen\",\"animals\":[{\"id\":\"a_1\",\"nick\":\"Flöckchen\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"d_1\",\"type\":\"lantern\",\"gx\":3,\"gy\":9,\"kind\":\"deco\"},{\"id\":\"d_2\",\"type\":\"lantern\",\"gx\":10,\"gy\":7,\"kind\":\"deco\"},{\"id\":\"d_3\",\"type\":\"snowman\",\"gx\":5,\"gy\":3,\"kind\":\"deco\"},{\"id\":\"zoo_1_chalet\",\"kind\":\"prop\",\"type\":\"chalet\",\"gx\":-12,\"gy\":-12},{\"id\":\"zoo_2_bakery\",\"kind\":\"station\",\"type\":\"bakery\",\"gx\":-8,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_3_teahouse\",\"kind\":\"station\",\"type\":\"teahouse\",\"gx\":-5,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_4_patisserie\",\"kind\":\"station\",\"type\":\"patisserie\",\"gx\":-2,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_5_gift_workshop\",\"kind\":\"station\",\"type\":\"gift_workshop\",\"gx\":1,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_6_wreath_shop\",\"kind\":\"station\",\"type\":\"wreath_shop\",\"gx\":4,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_7_apple_stand\",\"kind\":\"station\",\"type\":\"apple_stand\",\"gx\":7,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_8_almond_hut\",\"kind\":\"station\",\"type\":\"almond_hut\",\"gx\":10,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_9_wichtel_post\",\"kind\":\"station\",\"type\":\"wichtel_post\",\"gx\":13,\"gy\":-12,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_10_toy_workshop\",\"kind\":\"station\",\"type\":\"toy_workshop\",\"gx\":-12,\"gy\":-9,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_11_farmStand\",\"kind\":\"prop\",\"type\":\"farmStand\",\"gx\":-9,\"gy\":-9},{\"id\":\"zoo_12_christmasTree\",\"kind\":\"prop\",\"type\":\"christmasTree\",\"gx\":-6,\"gy\":-9},{\"id\":\"zoo_13_wishlistBoard\",\"kind\":\"prop\",\"type\":\"wishlistBoard\",\"gx\":-3,\"gy\":-9},{\"id\":\"zoo_14_sleigh\",\"kind\":\"prop\",\"type\":\"sleigh\",\"gx\":0,\"gy\":-9},{\"id\":\"zoo_15_mailbox\",\"kind\":\"prop\",\"type\":\"mailbox\",\"gx\":3,\"gy\":-9},{\"id\":\"zoo_16_dailyChest\",\"kind\":\"prop\",\"type\":\"dailyChest\",\"gx\":5,\"gy\":-9},{\"id\":\"zoo_17_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":7,\"gy\":-9,\"crop\":null,\"plantedAt\":1796577967757},{\"id\":\"zoo_18_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":8,\"gy\":-9,\"crop\":\"wheat\",\"plantedAt\":1796577907757},{\"id\":\"zoo_19_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":9,\"gy\":-9,\"crop\":\"berries\",\"plantedAt\":1796577847757},{\"id\":\"zoo_20_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":10,\"gy\":-9,\"crop\":\"matcha\",\"plantedAt\":1796577757757},{\"id\":\"zoo_21_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":11,\"gy\":-9,\"crop\":\"cocoa\",\"plantedAt\":1796577817757},{\"id\":\"zoo_22_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":12,\"gy\":-9,\"crop\":\"candycane\",\"plantedAt\":1796577367757},{\"id\":\"zoo_23_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":13,\"gy\":-9,\"crop\":\"oranges\",\"plantedAt\":1796576467757},{\"id\":\"zoo_24_field\",\"kind\":\"field\",\"type\":\"field\",\"gx\":14,\"gy\":-9,\"crop\":\"spices\",\"plantedAt\":1796576167757},{\"id\":\"zoo_25_chicken_pen\",\"kind\":\"pen\",\"type\":\"chicken_pen\",\"gx\":-12,\"gy\":-6,\"animals\":[{\"id\":\"za_25_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_25_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_25_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_25_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_25_4\",\"nick\":\"Schau 5\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_25_5\",\"nick\":\"Schau 6\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_26_owl_pen\",\"kind\":\"pen\",\"type\":\"owl_pen\",\"gx\":-8,\"gy\":-6,\"animals\":[{\"id\":\"za_26_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_26_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_26_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_26_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_26_4\",\"nick\":\"Schau 5\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_26_5\",\"nick\":\"Schau 6\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_27_sheep_pen\",\"kind\":\"pen\",\"type\":\"sheep_pen\",\"gx\":-4,\"gy\":-6,\"animals\":[{\"id\":\"za_27_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_27_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_27_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_27_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_27_4\",\"nick\":\"Schau 5\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_27_5\",\"nick\":\"Schau 6\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_28_reindeer_pen\",\"kind\":\"pen\",\"type\":\"reindeer_pen\",\"gx\":1,\"gy\":-6,\"animals\":[{\"id\":\"za_28_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_28_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_28_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_28_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_29_donkey_pen\",\"kind\":\"pen\",\"type\":\"donkey_pen\",\"gx\":6,\"gy\":-6,\"animals\":[{\"id\":\"za_29_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_29_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_29_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_29_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_v_pine_2\",\"kind\":\"deco\",\"type\":\"pine\",\"gx\":-13,\"gy\":0},{\"id\":\"zoo_v_pine_1\",\"kind\":\"deco\",\"type\":\"pine\",\"gx\":-12,\"gy\":0},{\"id\":\"zoo_30_pine_large\",\"kind\":\"deco\",\"type\":\"pine_large\",\"gx\":-10,\"gy\":0},{\"id\":\"zoo_31_snowman\",\"kind\":\"deco\",\"type\":\"snowman\",\"gx\":-7,\"gy\":0},{\"id\":\"zoo_32_lantern\",\"kind\":\"deco\",\"type\":\"lantern\",\"gx\":-5,\"gy\":0},{\"id\":\"zoo_33_giftpile\",\"kind\":\"deco\",\"type\":\"giftpile\",\"gx\":-3,\"gy\":0},{\"id\":\"zoo_34_light_reindeer\",\"kind\":\"deco\",\"type\":\"light_reindeer\",\"gx\":-12,\"gy\":2},{\"id\":\"zoo_35_big_nutcracker\",\"kind\":\"deco\",\"type\":\"big_nutcracker\",\"gx\":-10,\"gy\":2},{\"id\":\"zoo_36_bench\",\"kind\":\"deco\",\"type\":\"bench\",\"gx\":-8,\"gy\":2},{\"id\":\"zoo_37_lightarch\",\"kind\":\"deco\",\"type\":\"lightarch\",\"gx\":-5,\"gy\":2},{\"id\":\"zoo_38_gingerbread_gate\",\"kind\":\"deco\",\"type\":\"gingerbread_gate\",\"gx\":-12,\"gy\":3},{\"id\":\"zoo_39_path_snow\",\"kind\":\"deco\",\"type\":\"path_snow\",\"gx\":-9,\"gy\":4},{\"id\":\"zoo_40_path_gravel\",\"kind\":\"deco\",\"type\":\"path_gravel\",\"gx\":-8,\"gy\":4},{\"id\":\"zoo_41_path_planks\",\"kind\":\"deco\",\"type\":\"path_planks\",\"gx\":-7,\"gy\":4},{\"id\":\"zoo_42_path_cobble\",\"kind\":\"deco\",\"type\":\"path_cobble\",\"gx\":-6,\"gy\":4},{\"id\":\"zoo_43_path_flagstone\",\"kind\":\"deco\",\"type\":\"path_flagstone\",\"gx\":-5,\"gy\":4},{\"id\":\"zoo_44_path_star\",\"kind\":\"deco\",\"type\":\"path_star\",\"gx\":-4,\"gy\":4},{\"id\":\"zoo_v_rock_small_1\",\"kind\":\"obstacle\",\"type\":\"rock_small\",\"gx\":-12,\"gy\":6},{\"id\":\"zoo_v_rock_small_2\",\"kind\":\"obstacle\",\"type\":\"rock_small\",\"gx\":-11,\"gy\":6},{\"id\":\"zoo_v_rock_large_1\",\"kind\":\"obstacle\",\"type\":\"rock_large\",\"gx\":-9,\"gy\":6},{\"id\":\"zoo_v_rock_large_2\",\"kind\":\"obstacle\",\"type\":\"rock_large\",\"gx\":-6,\"gy\":6},{\"id\":\"zoo_45_drift_small\",\"kind\":\"obstacle\",\"type\":\"drift_small\",\"gx\":-3,\"gy\":6},{\"id\":\"zoo_v_pine_small_2\",\"kind\":\"obstacle\",\"type\":\"pine_small\",\"gx\":-12,\"gy\":9},{\"id\":\"zoo_v_pine_small_1\",\"kind\":\"obstacle\",\"type\":\"pine_small\",\"gx\":-11,\"gy\":9},{\"id\":\"zoo_46_ice_small\",\"kind\":\"obstacle\",\"type\":\"ice_small\",\"gx\":-9,\"gy\":9},{\"id\":\"zoo_47_ice_large\",\"kind\":\"obstacle\",\"type\":\"ice_large\",\"gx\":-7,\"gy\":9},{\"id\":\"zoo_48_drift_large\",\"kind\":\"obstacle\",\"type\":\"drift_large\",\"gx\":-4,\"gy\":9},{\"id\":\"zoo_49_candle_workshop\",\"kind\":\"station\",\"type\":\"candle_workshop\",\"gx\":12,\"gy\":-2,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_50_chocolate_factory\",\"kind\":\"station\",\"type\":\"chocolate_factory\",\"gx\":15,\"gy\":-2,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_51_gingerbread_house\",\"kind\":\"station\",\"type\":\"gingerbread_house\",\"gx\":12,\"gy\":1,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_52_bell_foundry\",\"kind\":\"station\",\"type\":\"bell_foundry\",\"gx\":15,\"gy\":1,\"wrapped\":false,\"queue\":[],\"ready\":[],\"craftedCount\":0},{\"id\":\"zoo_53_bee_pen\",\"kind\":\"pen\",\"type\":\"bee_pen\",\"gx\":12,\"gy\":4,\"animals\":[{\"id\":\"za_53_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_53_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_53_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_53_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_53_4\",\"nick\":\"Schau 5\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_53_5\",\"nick\":\"Schau 6\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_54_husky_pen\",\"kind\":\"pen\",\"type\":\"husky_pen\",\"gx\":12,\"gy\":8,\"animals\":[{\"id\":\"za_54_0\",\"nick\":\"Schau 1\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_54_1\",\"nick\":\"Schau 2\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_54_2\",\"nick\":\"Schau 3\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_54_3\",\"nick\":\"Schau 4\",\"state\":\"ready\",\"readyAt\":1796577967757,\"lastPet\":0},{\"id\":\"za_54_4\",\"nick\":\"Schau 5\",\"state\":\"producing\",\"readyAt\":1796578087757,\"lastPet\":0},{\"id\":\"za_54_5\",\"nick\":\"Schau 6\",\"state\":\"hungry\",\"readyAt\":1796577967757,\"lastPet\":0}]},{\"id\":\"zoo_55_giant_candle\",\"kind\":\"deco\",\"type\":\"giant_candle\",\"gx\":12,\"gy\":13},{\"id\":\"zoo_56_nativity_scene\",\"kind\":\"deco\",\"type\":\"nativity_scene\",\"gx\":14,\"gy\":13},{\"id\":\"zoo_57_bell_tower\",\"kind\":\"deco\",\"type\":\"bell_tower\",\"gx\":12,\"gy\":14},{\"id\":\"zoo_58_market_stall\",\"kind\":\"deco\",\"type\":\"market_stall\",\"gx\":-12,\"gy\":13},{\"id\":\"zoo_59_star_carousel\",\"kind\":\"deco\",\"type\":\"star_carousel\",\"gx\":-9,\"gy\":13},{\"id\":\"zoo_60_market_plaza\",\"kind\":\"deco\",\"type\":\"market_plaza\",\"gx\":-6,\"gy\":12}],\"storedDecos\":{},\"ownedPlots\":[\"0,0\",\"1,0\",\"2,0\",\"3,0\",\"4,0\",\"0,1\",\"1,1\",\"2,1\",\"3,1\",\"4,1\",\"0,2\",\"1,2\",\"2,2\",\"3,2\",\"4,2\",\"0,3\",\"1,3\",\"2,3\",\"3,3\",\"4,3\",\"0,4\",\"1,4\",\"2,4\",\"3,4\",\"4,4\"],\"nextDriftAt\":1796606767757,\"orders\":[],\"stand\":[null,null,null,null,null,null],\"villagerOffer\":{\"npc\":\"hilde\",\"item\":\"wheat\",\"qty\":3,\"coins\":15,\"xp\":6,\"expiresAt\":1796579767757},\"nextOfferAt\":1796577999757,\"gondola\":{\"status\":\"docked\",\"untilAt\":1796621167757,\"bonusClaimed\":false,\"deliveries\":2,\"crates\":[{\"item\":\"wheat\",\"qty\":4,\"coins\":15,\"xp\":10,\"filled\":false},{\"item\":\"berries\",\"qty\":3,\"coins\":18,\"xp\":12,\"filled\":false},{\"item\":\"egg\",\"qty\":2,\"coins\":22,\"xp\":14,\"filled\":false},{\"item\":\"wool\",\"qty\":2,\"coins\":28,\"xp\":16,\"filled\":false},{\"item\":\"butterplaetzchen\",\"qty\":2,\"coins\":46,\"xp\":24,\"filled\":false},{\"item\":\"starmilk\",\"qty\":2,\"coins\":34,\"xp\":18,\"filled\":false}]},\"fishing\":{\"unlockedSpots\":3,\"spots\":[{\"id\":1,\"status\":\"ready\",\"readyAt\":1796577957757,\"catchItem\":\"carp_gold\",\"treasure\":{\"kind\":\"lost_gift\",\"coins\":90,\"xp\":30,\"item\":\"shingle\"}},{\"id\":2,\"status\":\"fishing\",\"readyAt\":1796578057757,\"catchItem\":\"trout_alpine\",\"treasure\":null},{\"id\":3,\"status\":\"idle\",\"readyAt\":0,\"catchItem\":null,\"treasure\":null}],\"totalCaught\":4,\"treasuresFound\":1},\"mine\":{\"status\":\"ready\",\"readyAt\":1796577962757,\"pendingLoot\":{\"coal\":2,\"rock_crystal\":1,\"silver_ore\":1,\"gold_ore\":1},\"tripsCompleted\":2,\"totalFinds\":8},\"festival\":{\"cycleIndex\":1,\"cycleStartedAt\":1796574367757,\"status\":\"active\",\"stars\":12,\"cycleStars\":12,\"totalStars\":12,\"tasksDone\":3,\"tasks\":[{\"id\":\"ft_schau_1\",\"booth\":\"gluhwein\",\"lines\":[{\"item\":\"wheat\",\"qty\":4}],\"stars\":3,\"coins\":22,\"xp\":14,\"availableAt\":1796577966757},{\"id\":\"ft_schau_2\",\"booth\":\"lebkuchen\",\"lines\":[{\"item\":\"butterplaetzchen\",\"qty\":1}],\"stars\":3,\"coins\":42,\"xp\":24,\"availableAt\":1796577966757},{\"id\":\"ft_schau_3\",\"booth\":\"spielzeug\",\"lines\":[{\"item\":\"egg\",\"qty\":2},{\"item\":\"berries\",\"qty\":3}],\"stars\":5,\"coins\":58,\"xp\":34,\"availableAt\":1796577966757},{\"id\":\"ft_schau_4\",\"booth\":\"sterne\",\"lines\":[{\"item\":\"starmilk\",\"qty\":2}],\"stars\":3,\"coins\":38,\"xp\":22,\"availableAt\":1796577966757}],\"claimedRewards\":[]},\"daily\":{\"lastDay\":null,\"streak\":0},\"discovered\":[\"wheat\",\"berries\",\"egg\",\"shovel\",\"pickaxe\",\"wool\",\"butterplaetzchen\",\"starmilk\",\"apples\",\"honeycomb\",\"oranges\",\"spices\",\"coal\",\"rock_crystal\",\"silver_ore\",\"gold_ore\",\"mallet\",\"land_deed\",\"nail\",\"board\",\"ice_auger\",\"mine_lamp\"],\"stats\":{},\"claimedGoals\":[],\"claimedGifts\":[],\"lastTipAt\":0,\"settings\":{\"sfx\":true,\"music\":false,\"lighting\":\"day\"}}");localStorage.setItem(k,v);}}catch(e){}})();</script><script type="module" crossorigin src="./assets/index-CZDEac1Y.js"></script>
+  <link rel="modulepreload" crossorigin href="./assets/pixi-BNRsG_zB.js">
+</head>
+<body>
+  <div id="neu-root"></div>
+  <div id="laden" role="progressbar" aria-label="Winterhof lädt" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+    <!-- Motiv als Bild im HTML (früh entdeckt, höchste Priorität; web.dev „Fetch Priority“). Platzhalter bis zur Grafik-Runde. -->
+    <img id="laden-bild" src="./assets/splash_art-Cnl23yBT.webp" alt="" fetchpriority="high" decoding="async" />
+    <div id="laden-inhalt">
+      <h1 id="laden-logo">Winterhof</h1>
+      <div id="laden-unten">
+        <p id="laden-tipp"></p>
+        <div id="laden-spur"><div id="laden-balken"></div></div>
+      </div>
+    </div>
+  </div>
+  <!-- Tipps aus winterhof.json → loadingTips, beim Bauen eingesetzt (vite.config.js), damit der Tipp schon beim Einblenden steht -->
+  <script type="application/json" id="laden-tipps">["Wische über reife Felder, dann erntest du alles in einem Zug.","Wunschzettel bringen Münzen oder Erfahrung. Nimm, was du gerade brauchst.","Hängt ein Wunschzettel fest? Wirf ihn weg, bald kommt ein neuer.","Hindernisse räumen gibt Erfahrung und manchmal ein Fundstück.","Tannen musst du nicht fällen: Grab sie aus und setz sie woanders wieder ein.","Deine Tiere fressen Weizen oder Beeren. Halte immer etwas Futter im Silo.","Grundbrief, Holzhammer und Grenzpflock findest du beim Ernten und Abholen.","Die Tagestruhe am Hofplatz hat jeden Tag ein Geschenk für dich.","Volle Scheune? Im Hofladen bekommst du mehr als beim Händler.","Ab Stufe 13 kannst du ans Ufer des Sternsees.","Teigköder am Sternsee bringen seltene Fische und manchmal Schätze.","Ab Stufe 16 warten Kohle, Kristall, Silber und Gold im Schneestollen.","Ab Stufe 20 öffnet alle 7 Tage das Weihnachtsmarkt-Fest mit seltenen Fest-Dekos."]</script>
+  <script>
+    // Ladebild zeigen, sobald das Motiv dekodiert ist: alles erscheint gemeinsam, nie Text vor dem Bild.
+    // Klassisches Inline-Skript, läuft sofort (vor dem Spiel-Skript). Fällt das Motiv aus: nach Fehler bzw. 4 s auf der Grundfarbe.
+    (function () {
+      var laden = document.getElementById('laden');
+      var bild = document.getElementById('laden-bild');
+      var tipp = document.getElementById('laden-tipp');
+      var tipps = [];
+      try { tipps = JSON.parse(document.getElementById('laden-tipps').textContent || '[]'); } catch (e) { tipps = []; }
+      if (tipps.length) {
+        var i = 0;
+        try {   // jeder Start zeigt den nächsten Tipp
+          var n = Number(localStorage.getItem('winterhof_tipp') || '0');
+          i = Number.isInteger(n) && n >= 0 ? n % tipps.length : 0;
+          localStorage.setItem('winterhof_tipp', String(i + 1));
+        } catch (e) { i = 0; }
+        tipp.textContent = tipps[i];
+        laden.dataset.tipp = String(i);
+      }
+      var gezeigt = false;
+      function zeigen() {
+        if (gezeigt) return;
+        gezeigt = true;
+        var swAktiv = !!(navigator.serviceWorker && navigator.serviceWorker.controller);
+        if (swAktiv && performance.now() < 2000) {
+          // Ab dem 2. Start liegt das Motiv im Service-Worker-Cache: ohne Weichfokus sofort scharf zeigen (Entsch. 21)
+          laden.classList.add('sofort');
+          laden.dataset.sofort = '1';
+          laden.dataset.seit = String(Math.round(performance.now()));
+          laden.classList.add('bereit');
+          var balkenSofort = document.getElementById('laden-balken');
+          if (balkenSofort && !balkenSofort.style.transform) balkenSofort.style.transform = 'scaleX(0.1)';
+          return;
+        }
+        // zwei Bilder abwarten: das dekodierte Motiv wird erst (unsichtbar) gezeichnet, dann beginnt das Überblenden ohne Haken
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            laden.dataset.seit = String(Math.round(performance.now()));
+            laden.classList.add('bereit');
+            var balken = document.getElementById('laden-balken');   // erste Etappe (Motiv) geschafft
+            if (balken && !balken.style.transform) balken.style.transform = 'scaleX(0.1)';
+          });
+        });
+      }
+      function ohneBild() { bild.classList.add('fehlt'); zeigen(); }
+      if (bild.decode) bild.decode().then(zeigen, ohneBild);
+      else if (bild.complete) zeigen();
+      else { bild.addEventListener('load', zeigen); bild.addEventListener('error', ohneBild); }
+      setTimeout(zeigen, 4000);
+    })();
+  </script>
+  <div id="hochkant" role="alert">
+    <div id="hochkant-handy" aria-hidden="true"></div>
+    <p>Bitte halte dein Handy quer.</p>
+  </div>
+</body>
+</html>
